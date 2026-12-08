@@ -13,7 +13,10 @@ from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
-from .config import LESSONS_ORDER, MODULES, COURSE_DIR, ADMIN_IDS
+from .config import (
+    LESSONS_ORDER, MODULES, COURSE_DIR, ADMIN_IDS,
+    COURSE_IDS, course_info, course_modules, course_lessons, course_of, lesson_title,
+)
 from .storage import (
     get_user_progress, update_user_progress, toggle_bookmark, reset_user,
     get_all_users, set_reminder, save_quiz_result, get_quiz_result,
@@ -21,10 +24,93 @@ from .storage import (
 from .lessons import parse_lesson
 from .keyboards import (
     main_menu_keyboard, modules_keyboard, module_keyboard,
-    lessons_keyboard, lesson_keyboard,
+    lessons_keyboard, lesson_keyboard, courses_keyboard,
 )
+from .cheats_it import IT_CHEATS
 
 log = logging.getLogger(__name__)
+
+
+# === COURSES ===
+
+def current_course(context, progress: dict) -> str:
+    """Выбранный курс: из user_data, иначе — курс последнего открытого урока."""
+    try:
+        c = context.user_data.get("course")
+    except Exception:
+        c = None
+    if c in COURSE_IDS:
+        return c
+    cur = progress.get("current", 0)
+    return course_of(cur) if cur < len(LESSONS_ORDER) else "python"
+
+
+def set_course(context, course_id: str):
+    try:
+        context.user_data["course"] = course_id
+    except Exception:
+        pass
+
+
+def next_lesson_in_course(progress: dict, course_id: str):
+    """Последний открытый урок курса, если он не пройден, иначе первый непройденный."""
+    order = course_lessons(course_id)
+    done = progress.get("completed", [])
+    cur = progress.get("current", 0)
+    if cur in order and cur not in done:
+        return cur
+    for i in order:
+        if i not in done:
+            return i
+    return None
+
+
+def main_menu_text(progress: dict, course_id: str) -> str:
+    info = course_info(course_id)
+    order = course_lessons(course_id)
+    total = len(order)
+    done = sum(1 for i in order if i in progress.get("completed", []))
+    pct = int(done / total * 100) if total > 0 else 0
+    filled = round(pct / 10)
+    bar = "▓" * filled + "░" * (10 - filled)
+    streak = progress.get("streak", 0)
+    if done == 0:
+        hero = "Начни уже сегодня!"
+    elif pct < 30:
+        hero = f"Отличное начало! Уже {done} уроков за тобой"
+    elif pct < 70:
+        hero = f"Ты в середине пути! {pct}% пройдено"
+    elif pct < 100:
+        hero = f"Почти готово! Осталось {total - done} уроков"
+    else:
+        hero = "Курс пройден! Ты — машина!"
+    streak_line = f"  {streak} дн. подряд" if streak > 0 else ""
+    nxt = next_lesson_in_course(progress, course_id)
+    current = lesson_title(LESSONS_ORDER[nxt]) if nxt is not None else "Курс пройден!"
+    return (
+        f"{info['title'].upper()}\n"
+        f"{info['desc']}\n"
+        f"────────────────────────\n"
+        f"{hero}\n\n"
+        f"[{bar}]  {pct}%\n"
+        f"Уроков {done}/{total}{streak_line}\n\n"
+        f"Текущий: {current}"
+    )
+
+
+def course_progress_lines(progress: dict, course_id: str, width: int = 10) -> list[str]:
+    lines = []
+    for mi in course_modules(course_id):
+        mod = MODULES[mi]
+        mod_done = sum(1 for i in mod["indices"] if i in progress["completed"])
+        mod_total = len(mod["indices"])
+        mod_pct = int(mod_done / mod_total * 100) if mod_total > 0 else 0
+        mod_filled = round(mod_pct / (100 / width))
+        mod_bar = "▓" * mod_filled + "░" * (width - mod_filled)
+        status = "✅" if mod_done == mod_total else f"{mod_done}/{mod_total}"
+        lines.append(f"  {mod['name']}\n  {mod_bar}  {status}")
+    return lines
+
 
 
 # === USER COMMANDS ===
@@ -32,41 +118,8 @@ log = logging.getLogger(__name__)
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     progress = get_user_progress(user.id)
-    done = len(progress["completed"])
-    total = len(LESSONS_ORDER)
-    pct = int(done / total * 100) if total > 0 else 0
-    filled = round(pct / 10)
-    bar = "▓" * filled + "░" * (10 - filled)
-    streak = progress.get("streak", 0)
-
-    if done == 0:
-        hero = "Начни изучать Python уже сегодня!"
-        sub = "39 уроков от основ до фриланса"
-    elif pct < 30:
-        hero = f"Отличное начало! Уже {done} уроков за тобой"
-        sub = "Продолжай — впереди ещё много интересного"
-    elif pct < 70:
-        hero = f"Ты в середине пути! {pct}% пройдено"
-        sub = f"Осталось {total - done} уроков"
-    elif pct < 100:
-        hero = f"Почти готово! Осталось {total - done} уроков"
-        sub = "Финишная прямая — не останавливайся!"
-    else:
-        hero = "Курс пройден! Ты — машина!"
-        sub = "Попробуй тесты или повтори сложные темы"
-
-    streak_line = f"  {streak} дн. подряд" if streak > 0 else ""
-    current = LESSONS_ORDER[progress["current"]] if progress["current"] < len(LESSONS_ORDER) else "Курс пройден!"
-
-    text = (
-        f"PYTHON COURSE\n"
-        f"────────────────────────\n"
-        f"{hero}\n\n"
-        f"[{bar}]  {pct}%\n"
-        f"Уроков {done}/{total}{streak_line}\n\n"
-        f"Текущий: {current}"
-    )
-    await update.message.reply_text(text, reply_markup=main_menu_keyboard(), parse_mode="Markdown")
+    course = current_course(context, progress)
+    await update.message.reply_text(main_menu_text(progress, course), reply_markup=main_menu_keyboard())
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -102,18 +155,19 @@ async def reset_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def random_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     progress = get_user_progress(user_id)
-    not_done = [i for i in range(len(LESSONS_ORDER)) if i not in progress["completed"]]
+    course = current_course(context, progress)
+    not_done = [i for i in course_lessons(course) if i not in progress["completed"]]
     if not not_done:
-        await update.message.reply_text("Все уроки пройдены!", reply_markup=main_menu_keyboard())
+        await update.message.reply_text("Все уроки курса пройдены!", reply_markup=main_menu_keyboard())
         return
     idx = random.choice(not_done)
-    name = LESSONS_ORDER[idx]
+    name = lesson_title(LESSONS_ORDER[idx])
     short = name.split(" - ", 1)[1] if " - " in name else name
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton(f"{short}", callback_data=f"lesson_{idx}")],
         [InlineKeyboardButton("Ещё раз", callback_data="random_lesson")]
     ])
-    await update.message.reply_text(f"Случайный урок:\n\n{name}", reply_markup=kb, parse_mode="Markdown")
+    await update.message.reply_text(f"Случайный урок:\n\n{name}", reply_markup=kb)
 
 
 async def bookmark_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -141,40 +195,26 @@ async def bookmark_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     progress = get_user_progress(user_id)
-    done = len(progress["completed"])
-    total = len(LESSONS_ORDER)
+    course = current_course(context, progress)
+    order = course_lessons(course)
+    done = sum(1 for i in order if i in progress["completed"])
+    total = len(order)
     pct = int(done / total * 100) if total > 0 else 0
     filled = round(pct / 5)
     bar = "▓" * filled + "░" * (20 - filled)
     streak = progress.get("streak", 0)
     bms = len(progress.get("bookmarks", []))
-
-    mod_lines = []
-    for mi, mod in enumerate(MODULES):
-        mod_done = sum(1 for i in mod["indices"] if i in progress["completed"])
-        mod_total = len(mod["indices"])
-        mod_pct = int(mod_done / mod_total * 100) if mod_total > 0 else 0
-        mod_filled = round(mod_pct / 8)
-        mod_bar = "▓" * mod_filled + "░" * (8 - mod_filled)
-        if mod_done == mod_total:
-            status = "DONE"
-        elif mod_done > 0:
-            status = f"{mod_done}/{mod_total}"
-        else:
-            status = "—"
-        mod_lines.append(f"  {mod_bar}  {status}")
-
     text = (
-        f"МОЙ ПРОГРЕСС\n"
+        f"МОЙ ПРОГРЕСС — {course_info(course)['title']}\n"
         f"────────────────────────\n"
         f"[{bar}]  {pct}%\n\n"
         f"Уроков {done}/{total}\n"
         f"Streak {streak} дн.\n"
         f"Закладки {bms}\n\n"
-        + "\n".join(mod_lines)
+        + "\n".join(course_progress_lines(progress, course, 8))
     )
     kb = InlineKeyboardMarkup([[InlineKeyboardButton("Назад", callback_data="back_main")]])
-    await update.message.reply_text(text, reply_markup=kb, parse_mode="Markdown")
+    await update.message.reply_text(text, reply_markup=kb)
 
 
 async def settings_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -214,13 +254,13 @@ async def export_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
     for idx in sorted(progress["completed"]):
         name = LESSONS_ORDER[idx] if idx < len(LESSONS_ORDER) else f"Урок {idx}"
-        lines.append(f"  ✅ {name}")
+        lines.append(f"  ✅ {course_info(course_of(idx))['title']}: {lesson_title(name)}")
 
     lines.append("")
     lines.append("=== Закладки ===")
     for idx in progress.get("bookmarks", []):
         name = LESSONS_ORDER[idx] if idx < len(LESSONS_ORDER) else f"Урок {idx}"
-        lines.append(f"  🔖 {name}")
+        lines.append(f"  🔖 {lesson_title(name)}")
 
     text = "\n".join(lines)
     if len(text) > 4000:
@@ -229,7 +269,7 @@ async def export_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def health(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    lessons_count = len(list(COURSE_DIR.glob("*.md")))
+    lessons_count = len(list(COURSE_DIR.rglob("*.md")))
     users = get_all_users()
     await update.message.reply_text(
         f"✅ Бот работает!\n"
@@ -300,6 +340,7 @@ async def send_lesson(query, context, lesson_idx: int, section: int, user_id: in
         return
 
     update_user_progress(user_id, lesson_idx)
+    set_course(context, course_of(lesson_idx))
     progress = get_user_progress(user_id)
     sections = lesson["sections"]
     if section >= len(sections):
@@ -307,7 +348,7 @@ async def send_lesson(query, context, lesson_idx: int, section: int, user_id: in
     page = f"{section + 1}/{len(sections)}"
     done_count = len(progress.get("completed", []))
     total = len(LESSONS_ORDER)
-    header = f"{name}  |  {page}\n────────────────────────\n\n"
+    header = f"{lesson_title(name)}  |  {page}\n────────────────────────\n\n"
     text = header + sections[section]
     is_bm = lesson_idx in progress.get("bookmarks", [])
 
@@ -329,6 +370,7 @@ async def send_lesson(query, context, lesson_idx: int, section: int, user_id: in
 
 
 # === CHEAT SHEETS ===
+# (шпаргалки IT-курса лежат в core/cheats_it.py и добавляются ниже)
 
 CHEATS = {
     0: """Арифметика — шпаргалка
@@ -930,6 +972,7 @@ s = smtplib.SMTP("smtp.gmail.com", 587)
 s.starttls()
 s.login("user", "pass")""",
 }
+CHEATS.update(IT_CHEATS)
 
 
 async def cheat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1059,10 +1102,11 @@ async def _finish_quiz(update, context, user_id):
 
 async def check_certificate(user_id: int, context: ContextTypes.DEFAULT_TYPE):
     progress = get_user_progress(user_id)
-    if len(progress["completed"]) < len(LESSONS_ORDER):
+    py_order = course_lessons("python")
+    if any(i not in progress["completed"] for i in py_order):
         return
     quiz_scores = []
-    for idx in range(len(LESSONS_ORDER)):
+    for idx in py_order:
         r = get_quiz_result(user_id, idx)
         if r:
             quiz_scores.append(r["score"] / r["total"])
@@ -1072,7 +1116,7 @@ async def check_certificate(user_id: int, context: ContextTypes.DEFAULT_TYPE):
         "🎓 *СЕРТИФИКАТ*\n\n"
         f"Поздравляем! Вы прошли весь курс Python!\n\n"
         f"📅 Дата: {datetime.now().strftime('%d.%m.%Y')}\n"
-        f"📊 Уроков: {len(LESSONS_ORDER)}/{len(LESSONS_ORDER)}\n"
+        f"📊 Уроков: {len(py_order)}/{len(py_order)}\n"
         f"📝 Средний балл тестов: {int(avg * 100)}%\n\n"
         f"Курс: Python от основ до фриланса\n"
         f"Уровень: {'Продвинутый' if avg >= 0.8 else 'Базовый'}"
@@ -1089,17 +1133,20 @@ async def daily_lesson(context: ContextTypes.DEFAULT_TYPE):
             idx = u["current"]
             if idx >= len(LESSONS_ORDER):
                 continue
-            name = LESSONS_ORDER[idx]
+            name = lesson_title(LESSONS_ORDER[idx])
+            order = course_lessons(course_of(idx))
+            done = sum(1 for i in order if i in u["completed"])
             text = (
-                f"🌅 *Доброе утро!*\n\n"
-                f"Сегодняшний урок: *{name}*\n"
-                f"Прогресс: {len(u['completed'])}/{len(LESSONS_ORDER)}"
+                f"🌅 Доброе утро!\n\n"
+                f"{course_info(course_of(idx))['title']}\n"
+                f"Сегодняшний урок: {name}\n"
+                f"Прогресс: {done}/{len(order)}"
             )
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("📖 Начать урок", callback_data=f"lesson_{idx}")],
                 [InlineKeyboardButton("📊 Прогресс", callback_data="progress")]
             ])
-            await context.bot.send_message(chat_id=u["user_id"], text=text, reply_markup=kb, parse_mode="Markdown")
+            await context.bot.send_message(chat_id=u["user_id"], text=text, reply_markup=kb)
         except Exception:
             log.warning("Failed to send daily lesson to %s", u["user_id"])
 
@@ -1119,7 +1166,7 @@ async def search_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not results:
         await update.message.reply_text("❌ Ничего не найдено.")
         return
-    buttons = [[InlineKeyboardButton(f"📖  {name}", callback_data=f"lesson_{idx}")] for idx, name in results[:10]]
+    buttons = [[InlineKeyboardButton(f"📖  {lesson_title(name)}", callback_data=f"lesson_{idx}")] for idx, name in results[:10]]
     buttons.append([InlineKeyboardButton("◀️  Назад", callback_data="back_main")])
     await update.message.reply_text(f"🔍  Найдено: *{len(results)}*", reply_markup=InlineKeyboardMarkup(buttons), parse_mode="Markdown")
 
@@ -1144,42 +1191,29 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def _handle_button(query, context, user_id, progress, data):
+    course = current_course(context, progress)
+
     if data == "back_main":
-        done = len(progress["completed"])
-        total = len(LESSONS_ORDER)
-        pct = int(done / total * 100) if total > 0 else 0
-        filled = round(pct / 10)
-        bar = "▓" * filled + "░" * (10 - filled)
-        streak = progress.get("streak", 0)
-        if done == 0:
-            hero = "Начни изучать Python уже сегодня!"
-            sub = "39 уроков от основ до фриланса"
-        elif pct < 30:
-            hero = f"Отличное начало! Уже {done} уроков"
-            sub = "Продолжай — впереди ещё много интересного"
-        elif pct < 70:
-            hero = f"Ты в середине пути! {pct}% пройдено"
-            sub = f"Осталось {total - done} уроков"
-        elif pct < 100:
-            hero = f"Почти готово! Осталось {total - done} уроков"
-            sub = "Финишная прямая!"
-        else:
-            hero = "Курс пройден! Ты — машина!"
-            sub = "Попробуй тесты или повтори сложные темы"
-        streak_line = f"  {streak} дн. подряд" if streak > 0 else ""
-        current = LESSONS_ORDER[progress["current"]] if progress["current"] < len(LESSONS_ORDER) else "Курс пройден!"
-        text = (
-            f"PYTHON COURSE\n"
-            f"────────────────────────\n"
-            f"{hero}\n\n"
-            f"[{bar}]  {pct}%\n"
-            f"Уроков {done}/{total}{streak_line}\n\n"
-            f"Текущий: {current}"
+        await query.edit_message_text(main_menu_text(progress, course), reply_markup=main_menu_keyboard())
+
+    elif data == "courses":
+        await query.edit_message_text(
+            "📚  Выбери курс\n────────────────────────\nПрогресс у каждого курса свой.",
+            reply_markup=courses_keyboard(progress, course),
         )
-        await query.edit_message_text(text, reply_markup=main_menu_keyboard(), parse_mode="Markdown")
+
+    elif data.startswith("course_"):
+        cid = data.split("_", 1)[1]
+        if cid not in COURSE_IDS:
+            return
+        set_course(context, cid)
+        await query.edit_message_text(main_menu_text(progress, cid), reply_markup=main_menu_keyboard())
 
     elif data == "modules":
-        await query.edit_message_text("┌─────────────────────────┐\n│  📚  Модули                │\n└─────────────────────────┘", reply_markup=modules_keyboard(progress), parse_mode="Markdown")
+        await query.edit_message_text(
+            f"📚  Модули — {course_info(course)['title']}",
+            reply_markup=modules_keyboard(progress, course),
+        )
 
     elif data == "lessons":
         await query.edit_message_text("📚 *Список уроков:*", reply_markup=lessons_keyboard(progress), parse_mode="Markdown")
@@ -1195,41 +1229,31 @@ async def _handle_button(query, context, user_id, progress, data):
         )
 
     elif data == "progress":
-        done = len(progress["completed"])
-        total = len(LESSONS_ORDER)
+        order = course_lessons(course)
+        done = sum(1 for i in order if i in progress["completed"])
+        total = len(order)
         pct = int(done / total * 100) if total > 0 else 0
         filled = round(pct / 5)
         bar = "▓" * filled + "░" * (20 - filled)
         streak = progress.get("streak", 0)
         streak_text = f"  🔥 {streak} дн." if streak > 0 else ""
-        mod_lines = []
-        for mod in MODULES:
-            mod_done = sum(1 for i in mod["indices"] if i in progress["completed"])
-            mod_total = len(mod["indices"])
-            mod_pct = int(mod_done / mod_total * 100) if mod_total > 0 else 0
-            mod_filled = round(mod_pct / 10)
-            mod_bar = "▓" * mod_filled + "░" * (10 - mod_filled)
-            status = "✅" if mod_done == mod_total else f"{mod_done}/{mod_total}"
-            mod_lines.append(f"  {mod['name']}\n  {mod_bar}  {status}")
         text = (
-            f"┌─────────────────────────┐\n"
-            f"│  📈  Прогресс              │\n"
-            f"└─────────────────────────┘\n\n"
-            f"  ▸ [{bar}]  *{pct}%*\n"
-            f"  ▸ Уроков: *{done}/{total}*{streak_text}\n"
-            f"  ▸ Начато: _{progress.get('started', 'N/A')[:10]}_\n\n"
-            + "\n\n".join(mod_lines)
+            f"📈  Прогресс — {course_info(course)['title']}\n"
+            f"────────────────────────\n\n"
+            f"  ▸ [{bar}]  {pct}%\n"
+            f"  ▸ Уроков: {done}/{total}{streak_text}\n"
+            f"  ▸ Начато: {progress.get('started', 'N/A')[:10]}\n\n"
+            + "\n\n".join(course_progress_lines(progress, course))
         )
         await query.edit_message_text(
             text,
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("◀️  Назад", callback_data="back_main")]]),
-            parse_mode="Markdown"
         )
 
     elif data == "continue":
-        idx = progress["current"]
-        if idx >= len(LESSONS_ORDER):
-            await query.edit_message_text("🎉 Все уроки пройдены!", reply_markup=main_menu_keyboard())
+        idx = next_lesson_in_course(progress, course)
+        if idx is None:
+            await query.edit_message_text("🎉 Все уроки курса пройдены!", reply_markup=main_menu_keyboard())
             return
         await send_lesson(query, context, idx, 0, user_id)
 
@@ -1255,8 +1279,11 @@ async def _handle_button(query, context, user_id, progress, data):
         progress = get_user_progress(user_id)
 
         has_quiz = idx in QUIZZES
-        next_idx = idx + 1
-        all_done = len(progress["completed"]) >= len(LESSONS_ORDER)
+        lesson_course = course_of(idx)
+        order = course_lessons(lesson_course)
+        pos = order.index(idx) if idx in order else len(order)
+        next_idx = order[pos + 1] if pos + 1 < len(order) else len(LESSONS_ORDER)
+        all_done = all(i in progress["completed"] for i in order)
 
         buttons = []
         if has_quiz:
@@ -1264,11 +1291,11 @@ async def _handle_button(query, context, user_id, progress, data):
         if next_idx < len(LESSONS_ORDER):
             update_user_progress(user_id, next_idx)
             buttons.append([InlineKeyboardButton("Следующий урок", callback_data=f"lesson_{next_idx}")])
-        if all_done:
+        if all_done and lesson_course == "python":
             buttons.append([InlineKeyboardButton("Сертификат", callback_data="certificate")])
         buttons.append([InlineKeyboardButton("< К модулям", callback_data="modules")])
 
-        text = f"Урок завершен!\n\n{LESSONS_ORDER[idx]}"
+        text = f"Урок завершен!\n\n{lesson_title(LESSONS_ORDER[idx])}"
         if all_done:
             text += "\n\nПоздравляю! Ты прошел весь курс!"
         await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(buttons), parse_mode="Markdown")
@@ -1280,7 +1307,7 @@ async def _handle_button(query, context, user_id, progress, data):
         )
 
     elif data == "random_lesson":
-        not_done = [i for i in range(len(LESSONS_ORDER)) if i not in progress["completed"]]
+        not_done = [i for i in course_lessons(course) if i not in progress["completed"]]
         if not not_done:
             await query.edit_message_text("🎉 Все уроки пройдены!", reply_markup=main_menu_keyboard())
             return

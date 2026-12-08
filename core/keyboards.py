@@ -3,9 +3,11 @@ Inline-клавиатуры — кликбейтный дизайн с эмод�
 """
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from .config import LESSONS_ORDER, MODULES
+from .config import (
+    LESSONS_ORDER, MODULES, COURSES, course_modules, course_lessons, course_of,
+)
 
-MOD_ICONS = ["🟢", "🔵", "🟣", "🔴", "🟡", "🟠", "⚪", "💎"]
+MOD_ICONS = ["🟢", "🔵", "🟣", "🔴", "🟡", "🟠", "⚪", "💎", "🎧", "🛠", "💼"]
 MOD_NAMES_SHORT = [
     "🔢 Арифметика, строки",
     "🔀 Условия, циклы",
@@ -15,6 +17,9 @@ MOD_NAMES_SHORT = [
     "🛠  Службы, ООП",
     "🖼  GUI, интерфейсы",
     "🚀 Боты, фриланс",
+    "Старт: профессия и тикеты",
+    "Техника: Windows, сети, AD",
+    "Работа: резюме и собеседование",
 ]
 
 LESSON_ICONS = {
@@ -57,6 +62,22 @@ LESSON_ICONS = {
     "Базы данных": "🗄",
     "Автоматизация": "🤖",
     "Фриланс": "💰",
+    # IT-Support
+    "Что такое IT-Support": "🎧",
+    "Как учиться": "🧭",
+    "Тикеты": "🎫",
+    "Диагностика": "🩺",
+    "Windows для саппорта": "🪟",
+    "Сети": "🌐",
+    "Microsoft 365": "📧",
+    "Active Directory": "👥",
+    "Безопасность": "🛡",
+    "PowerShell": "⌨",
+    "Резюме": "📄",
+    "Где искать работу": "🔎",
+    "Собеседование": "🤝",
+    "Немецкий IT-словарь": "🇩🇪",
+    "План на 8 недель": "🗓",
 }
 
 
@@ -69,7 +90,8 @@ def _pct_bar(done: int, total: int, size: int = 6) -> str:
 
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("▶  НАЧАТЬ КУРС", callback_data="continue")],
+        [InlineKeyboardButton("▶  ПРОДОЛЖИТЬ КУРС", callback_data="continue")],
+        [InlineKeyboardButton("🔄  Выбрать курс", callback_data="courses")],
         [InlineKeyboardButton("📚  Модули", callback_data="modules"),
          InlineKeyboardButton("📊  Мой прогресс", callback_data="progress")],
         [InlineKeyboardButton("🔖  Закладки", callback_data="bookmarks"),
@@ -79,10 +101,26 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
-def modules_keyboard(user_progress: dict) -> InlineKeyboardMarkup:
+def courses_keyboard(user_progress: dict, current: str) -> InlineKeyboardMarkup:
+    completed = user_progress.get("completed", [])
+    buttons = []
+    for c in COURSES:
+        idxs = course_lessons(c["id"])
+        done = sum(1 for i in idxs if i in completed)
+        mark = "  ◀ сейчас" if c["id"] == current else ""
+        buttons.append([InlineKeyboardButton(
+            f"{c['title']}  {_pct_bar(done, len(idxs))}  {done}/{len(idxs)}{mark}",
+            callback_data=f"course_{c['id']}",
+        )])
+    buttons.append([InlineKeyboardButton("◀  Назад", callback_data="back_main")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def modules_keyboard(user_progress: dict, course_id: str = "python") -> InlineKeyboardMarkup:
     completed = user_progress.get("completed", [])
     buttons = [[InlineKeyboardButton("◀  Назад", callback_data="back_main")]]
-    for mi, mod in enumerate(MODULES):
+    for mi in course_modules(course_id):
+        mod = MODULES[mi]
         done = sum(1 for i in mod["indices"] if i in completed)
         total = len(mod["indices"])
         bar = _pct_bar(done, total)
@@ -169,10 +207,12 @@ def lesson_keyboard(lesson_idx: int, total_sections: int, current_section: int, 
 
     # Row 2: lesson navigation
     lesson_row = []
-    if lesson_idx > 0:
-        lesson_row.append(InlineKeyboardButton("◀  Предыдущий", callback_data=f"lesson_{lesson_idx - 1}"))
-    if lesson_idx < len(LESSONS_ORDER) - 1:
-        lesson_row.append(InlineKeyboardButton("Следующий  ▶", callback_data=f"lesson_{lesson_idx + 1}"))
+    order = course_lessons(course_of(lesson_idx))
+    pos = order.index(lesson_idx) if lesson_idx in order else -1
+    if pos > 0:
+        lesson_row.append(InlineKeyboardButton("◀  Предыдущий", callback_data=f"lesson_{order[pos - 1]}"))
+    if 0 <= pos < len(order) - 1:
+        lesson_row.append(InlineKeyboardButton("Следующий  ▶", callback_data=f"lesson_{order[pos + 1]}"))
 
     # Row 3: actions
     bm = "🔖  В закладках" if is_bookmarked else "🏷  Закладка"

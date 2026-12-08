@@ -32,16 +32,68 @@ LESSONS_ORDER = [
     "26 - Дизайн интерфейса", "27 - Многопоточность",
     "28 - PyInstaller", "29 - Установщик", "30 - GitHub и релиз",
     "31 - Веб-скрейпинг", "32 - Работа с API", "33 - Telegram боты",
-    "34 - Базы данных", "35 - Автоматизация рутины", "36 - Фриланс и заработок"
+    "34 - Базы данных", "35 - Автоматизация рутины", "36 - Фриланс и заработок",
+    # ── IT-Support (папка lessons/it) ──
+    "it/01 - Что такое IT-Support", "it/02 - Как учиться без мотивации",
+    "it/03 - Тикеты и уровни поддержки", "it/04 - Диагностика без паники",
+    "it/05 - Windows для саппорта", "it/06 - Сети на пальцах",
+    "it/07 - Microsoft 365", "it/08 - Active Directory",
+    "it/09 - Безопасность", "it/10 - PowerShell для саппорта",
+    "it/11 - Резюме и Anschreiben", "it/12 - Где искать работу",
+    "it/13 - Собеседование", "it/14 - Немецкий IT-словарь",
+    "it/15 - План на 8 недель",
 ]
 
 MODULES = [
-    {"name": "🎯 Основы", "desc": "Арифметика — Строки", "indices": [0, 1, 2, 3, 4]},
-    {"name": "🧠 Логика", "desc": "Условия — break/continue", "indices": [5, 6, 7, 8, 9]},
-    {"name": "📦 Структуры данных", "desc": "Списки — Кортежи", "indices": [10, 11, 12]},
-    {"name": "⚡ Функции", "desc": "Функции — try/except", "indices": [13, 14, 15, 16]},
-    {"name": "💻 Система", "desc": "Файлы — pip/venv", "indices": [17, 18, 19, 20, 21]},
-    {"name": "🔧 Автоматизация", "desc": "psutil — ООП", "indices": [22, 23, 24, 25]},
-    {"name": "🖼 GUI", "desc": "tkinter — PyInstaller", "indices": [26, 27, 28, 29, 30]},
-    {"name": "🚀 Продвинутое", "desc": "Веб-скрейпинг — Фриланс", "indices": [31, 32, 33, 34, 35, 36, 37, 38]},
+    {"name": "🎯 Основы", "desc": "Арифметика — Строки", "course": "python", "indices": [0, 1, 2, 3, 4]},
+    {"name": "🧠 Логика", "desc": "Условия — break/continue", "course": "python", "indices": [5, 6, 7, 8, 9]},
+    {"name": "📦 Структуры данных", "desc": "Списки — Кортежи", "course": "python", "indices": [10, 11, 12]},
+    {"name": "⚡ Функции", "desc": "Функции — try/except", "course": "python", "indices": [13, 14, 15, 16]},
+    {"name": "💻 Система", "desc": "Файлы — pip/venv", "course": "python", "indices": [17, 18, 19, 20, 21]},
+    {"name": "🔧 Автоматизация", "desc": "psutil — ООП", "course": "python", "indices": [22, 23, 24, 25]},
+    {"name": "🖼 GUI", "desc": "tkinter — PyInstaller", "course": "python", "indices": [26, 27, 28, 29, 30]},
+    {"name": "🚀 Продвинутое", "desc": "Веб-скрейпинг — Фриланс", "course": "python", "indices": [31, 32, 33, 34, 35, 36, 37, 38]},
+    {"name": "🎧 Старт в IT-Support", "desc": "Профессия, учёба, тикеты", "course": "it", "indices": [39, 40, 41]},
+    {"name": "🛠 Техника", "desc": "Диагностика — PowerShell", "course": "it", "indices": [42, 43, 44, 45, 46, 47, 48]},
+    {"name": "💼 Работа", "desc": "Резюме — план на 8 недель", "course": "it", "indices": [49, 50, 51, 52, 53]},
 ]
+
+
+# ── Курсы ──
+COURSES = [
+    {"id": "python", "title": "🐍 Python", "desc": "От основ до фриланса"},
+    {"id": "it", "title": "🎧 IT-Support", "desc": "Путь в 1st Level Support"},
+]
+COURSE_IDS = [c["id"] for c in COURSES]
+
+
+def course_info(course_id: str) -> dict:
+    for c in COURSES:
+        if c["id"] == course_id:
+            return c
+    return COURSES[0]
+
+
+def course_modules(course_id: str) -> list[int]:
+    """Индексы модулей курса."""
+    return [mi for mi, m in enumerate(MODULES) if m.get("course", "python") == course_id]
+
+
+def course_lessons(course_id: str) -> list[int]:
+    """Индексы уроков курса по порядку."""
+    out = []
+    for mi in course_modules(course_id):
+        out.extend(MODULES[mi]["indices"])
+    return out
+
+
+def course_of(lesson_idx: int) -> str:
+    for m in MODULES:
+        if lesson_idx in m["indices"]:
+            return m.get("course", "python")
+    return "python"
+
+
+def lesson_title(name: str) -> str:
+    """Имя урока без папки курса: 'it/01 - Сети' -> '01 - Сети'."""
+    return name.rsplit("/", 1)[-1]
