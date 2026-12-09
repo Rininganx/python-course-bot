@@ -27,6 +27,7 @@ from .keyboards import (
     lessons_keyboard, lesson_keyboard, courses_keyboard,
 )
 from .cheats_it import IT_CHEATS
+from .cheats_de import DE_CHEATS
 
 log = logging.getLogger(__name__)
 
@@ -973,6 +974,7 @@ s.starttls()
 s.login("user", "pass")""",
 }
 CHEATS.update(IT_CHEATS)
+CHEATS.update(DE_CHEATS)
 
 
 async def cheat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):

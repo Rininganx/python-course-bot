@@ -42,6 +42,24 @@ LESSONS_ORDER = [
     "it/11 - Резюме и Anschreiben", "it/12 - Где искать работу",
     "it/13 - Собеседование", "it/14 - Немецкий IT-словарь",
     "it/15 - План на 8 недель",
+    # ── Deutsch (папка lessons/de) ──
+    "de/01 - Глагол на втором месте",
+    "de/02 - Deshalb, dann, danach",
+    "de/03 - Weil, wenn, dass, ob",
+    "de/04 - Когда начинаешь с Wenn",
+    "de/05 - Der, die, das",
+    "de/06 - Дательный падеж",
+    "de/07 - Kein или nicht и большие буквы",
+    "de/08 - Perfekt haben или sein",
+    "de/09 - IT-слова для работы",
+    "de/10 - Телефон с пользователем",
+    "de/11 - Деловые письма",
+    "de/12 - Немецкий в McDonald's",
+    "de/13 - Разговорный немецкий и сленг",
+    "de/14 - Собеседование по-немецки",
+    "de/15 - Konjunktiv II",
+    "de/16 - Пассив",
+    "de/17 - Genitiv",
 ]
 
 MODULES = [
@@ -56,6 +74,10 @@ MODULES = [
     {"name": "🎧 Старт в IT-Support", "desc": "Профессия, учёба, тикеты", "course": "it", "indices": [39, 40, 41]},
     {"name": "🛠 Техника", "desc": "Диагностика — PowerShell", "course": "it", "indices": [42, 43, 44, 45, 46, 47, 48]},
     {"name": "💼 Работа", "desc": "Резюме — план на 8 недель", "course": "it", "indices": [49, 50, 51, 52, 53]},
+    {"name": "🧱 Порядок слов", "desc": "Глагол на 2-м месте — Wenn", "course": "de", "indices": [54, 55, 56, 57]},
+    {"name": "🔤 Падежи и формы", "desc": "Артикли, Dativ, kein, Perfekt", "course": "de", "indices": [58, 59, 60, 61]},
+    {"name": "💬 Немецкий на работе", "desc": "IT, телефон, письма, McDonald's, сленг", "course": "de", "indices": [62, 63, 64, 65, 66]},
+    {"name": "🎤 Собеседование и B2", "desc": "Собеседование, Konjunktiv, Passiv, Genitiv", "course": "de", "indices": [67, 68, 69, 70]},
 ]
 
 
@@ -63,6 +85,7 @@ MODULES = [
 COURSES = [
     {"id": "python", "title": "🐍 Python", "desc": "От основ до фриланса"},
     {"id": "it", "title": "🎧 IT-Support", "desc": "Путь в 1st Level Support"},
+    {"id": "de", "title": "🇩🇪 Deutsch", "desc": "Немецкий для работы: B1 → B2"},
 ]
 COURSE_IDS = [c["id"] for c in COURSES]
 
